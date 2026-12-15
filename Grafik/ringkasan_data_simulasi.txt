@@ -1,0 +1,49 @@
+======================================================================================
+LAPORAN SIMULASI DINAMIKA ROTASI BILAH KIPAS (MODEL MOTOR DC IDEAL TERKOPEL)
+======================================================================================
+[1] PARAMETER MOTOR DC IDEAL (Kt = Ke, tau_gesek = 0, TANPA DERAU & GETARAN)
+  Tegangan suplai V        = 12.00 V  (nominal V_nom = 12.00 V)
+  Kecepatan tanpa beban    = 3000.0 RPM (314.1593 rad/s)
+  Arus stall I_stall       = 1.2000 A  | Resistansi Ra = 10.0000 Ohm
+  Torsi stall tau_stall    = 0.045837 N.m | Kt = Ke = 0.038197 N.m/A
+  Redaman GGL balik b      = 1.459025e-04 N.m.s/rad
+  Geometri hub & bilah     = N=3, r_hub=1.50 cm, m_hub=20.0 g, w=2.50 cm, pitch=30.0 deg
+
+[2] EKSPERIMEN 1: VARIASI PANJANG BILAH L_b (V = 12.00 V TETAP)
+ Lb(cm)   Rtip   I_tot(kg.m2)   beta  k(cm)  w_ss(rad/s)      RPM  Ia_ss(A)  tau_ss(mNm)  t95(s)
+    6.0    7.5   5.359500e-05  0.229   3.59      238.167   2274.3    0.2903      11.0874   0.718
+    8.0    9.5   1.062300e-04  0.241   4.67      189.801   1812.5    0.4750      18.1442   1.045
+   10.0   11.5   1.862250e-04  0.251   5.77      149.167   1424.4    0.6302      24.0728   1.351
+   12.0   13.5   2.993400e-04  0.260   6.88      118.013   1126.9    0.7492      28.6182   1.642
+
+[3] NERACA ENERGI & DAYA TUNAK (MODEL MOTOR DC IDEAL)
+ Lb(cm)  K_rot,ss(J)  P_elec(W)  P_mech(W)    P_cu(W)  Efisiensi(%)  Residu_Energi
+    6.0       1.5201     3.4832     2.6407     0.8426         75.81      1.343e-11
+    8.0       1.9134     5.7002     3.4438     2.2564         60.42      1.750e-12
+   10.0       2.0718     7.5627     3.5909     3.9718         47.48      4.274e-13
+   12.0       2.0845     8.9907     3.3773     5.6134         37.56      1.480e-13
+
+[4] EKSPERIMEN 2 TERKONTROL: VARIASI TEGANGAN V (Lb = 10.0 cm, I_total = 1.862250e-04 kg.m^2 TETAP)
+  V(V) I_stall(A)  tau_st(mNm)  w_ss(rad/s)      RPM  Ia_ss(A)  t95(s)  K_rot(J)  P_elec(W)  Eff(%)
+   6.0      0.600       22.918       92.977    887.9    0.2449   1.783    0.8049     1.4691   59.19
+   9.0      0.900       34.377      123.154   1176.0    0.4296   1.522    1.4122     3.8663   52.27
+  12.0      1.200       45.837      149.167   1424.4    0.6302   1.351    2.0718     7.5627   47.48
+  15.0      1.500       57.296      172.374   1646.1    0.8416   1.228    2.7666    12.6237   43.89
+
+[5] STUDI KONVERGENSI LANGKAH WAKTU RK4 (t_maks = 2.956 s)
+  N_step      dt(s)   E_inf(rad/s)  Residu_Energi   Orde_p
+      25    0.11825     1.7177e-03     2.5120e-06      ---
+      50    0.05912     9.8563e-05     1.4857e-07    4.123
+     100    0.02956     5.9142e-06     9.0409e-09    4.059
+     200    0.01478     3.6199e-07     5.5767e-10    4.030
+     400    0.00739     2.2393e-08     3.4626e-11    4.015
+     800    0.00370     1.3923e-09     2.1571e-12    4.007
+    1200    0.00246     2.7453e-10     4.2727e-13    4.004
+
+[6] LIMA UJI KONSISTENSI INTERNAL
+  [PASS] 1. Steiner vs Integrasi Simpson (kg.m^2)       = 2.711e-20
+  [PASS] 2. Drag Analitik vs Simpson (N.m.s^2)          = 2.118e-22
+  [PASS] 3. RK4 vs Solusi Analitik Riccati (rad/s)      = 6.236e-09
+  [PASS] 4. Neraca Energi Elektromekanik (relatif)      = 1.343e-11
+  [PASS] 5. Orde Konvergensi Empiris RK4 (p ~ 4.00)     = 4.0045
+======================================================================================

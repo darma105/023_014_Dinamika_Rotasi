@@ -1,0 +1,497 @@
+\documentclass[11pt,conference,onecolumn]{IEEEtran}
+\ifdefined\pdfsuppresswarningpagegroup\pdfsuppresswarningpagegroup=1\fi
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning}
+
+% Penyesuaian label standar IEEE dalam Bahasa Indonesia tanpa bentrok paket babel
+\renewcommand{\abstractname}{Abstrak}
+\renewcommand{\IEEEkeywordsname}{Kata Kunci}
+\renewcommand{\figurename}{Gbr.}
+\renewcommand{\tablename}{TABEL}
+\renewcommand{\refname}{DAFTAR PUSTAKA}
+
+\begin{document}
+
+\title{Simulasi Dinamika Rotasi Bilah Kipas Berbasis Python}
+
+\author{
+\IEEEauthorblockN{Adit Darma Rezky Yulianto\IEEEauthorrefmark{1} dan Ridho Achmad Rasyid Lutvianto\IEEEauthorrefmark{2}}
+\IEEEauthorblockA{
+Departemen Teknik Instrumentasi, Fakultas Vokasi\\
+Institut Teknologi Sepuluh Nopember (ITS), Surabaya 60111, Indonesia\\
+\IEEEauthorrefmark{1}NRP 2042261023 (2042261023@student.its.ac.id)\\
+\IEEEauthorrefmark{2}NRP 2042261014 (2042261014@student.its.ac.id)
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Analisis dinamika rotasi pada kipas bertenaga motor arus searah (DC) perlu memperhitungkan hubungan antara distribusi massa rotor, sifat elektromekanika motor, dan hambatan udara. Makalah ini membahas pemodelan fisika dan pembuatan simulator Python (\texttt{dinamika\_\allowbreak rotasi.py}) dengan grafik vektor Gnuplot pada kondisi ideal murni (tanpa derau listrik, tanpa getaran ketidakseimbangan rotor, dan tanpa gesekan bantalan, $\tau_{\mathrm{gesek}} = 0$). Parameter motor DC ideal terkopel ($K_t = K_e$) dapat diatur langsung melalui tegangan suplai $V$, kecepatan tanpa beban $n_{\mathrm{nl}}$, arus \textit{stall} $I_{\mathrm{stall}}$, dan torsi \textit{stall} $\tau_{\mathrm{stall}}$. Momen inersia bilah dihitung sebagai pelat persegi panjang memakai Teorema Sumbu Sejajar (Steiner), sedangkan torsi hambat udara diintegralkan pada rentang fisik $[r_{\mathrm{hub}}, R_{\mathrm{tip}}]$. Persamaan gerak diselesaikan dengan solusi analitik eksak Riccati serta integrator Runge--Kutta Orde 4 (RK4) lima keadaan untuk memantau kecepatan sudut $\omega(t)$, arus jangkar $I_a(t)$, torsi motor $\tau_{\mathrm{motor}}(t)$, dan neraca energi elektromekanik. Dua variasi dilakukan secara terkontrol, yaitu panjang bilah $L_b \in \{6{,}0;\, 8{,}0;\, 10{,}0;\, 12{,}0\}\text{ cm}$ pada $V = 12{,}0\text{ V}$ serta tegangan motor $V \in \{6{,}0;\, 9{,}0;\, 12{,}0;\, 15{,}0\}\text{ V}$ pada $L_b = 10{,}0\text{ cm}$ ($I_{\mathrm{total}}$ tetap). Peningkatan $L_b$ dari $6{,}0\text{ cm}$ ke $12{,}0\text{ cm}$ menaikkan $I_{\mathrm{total}}$ sebesar $5{,}59\times$, memperlambat waktu tunak $t_{95\%}$ ($0{,}718$ ke $1{,}642\text{ s}$), menurunkan $\omega_{\mathrm{ss}}$ ($238{,}17$ ke $118{,}01\text{ rad/s}$), menaikkan arus tunak $I_{a,\mathrm{ss}}$ ($0{,}2903$ ke $0{,}7492\text{ A}$), dan menurunkan efisiensi elektromekanik ($75{,}81\%$ ke $37{,}56\%$). Sebaliknya, kenaikan tegangan $V$ dari $6{,}0\text{ V}$ ke $15{,}0\text{ V}$ menaikkan $\omega_{\mathrm{ss}}$ ($92{,}98$ ke $172{,}37\text{ rad/s}$) dan mempercepat waktu tunak ($1{,}783$ ke $1{,}228\text{ s}$). Kelima uji konsistensi internal, termasuk neraca energi elektromekanik ($1{,}34\times 10^{-11}$) dan orde konvergensi empiris RK4 ($p = 4{,}0045$), seluruhnya lulus.
+\end{abstract}
+
+\begin{IEEEkeywords}
+dinamika rotasi, motor DC ideal, Teorema Steiner, Runge--Kutta orde 4, neraca energi elektromekanik, Gnuplot
+\end{IEEEkeywords}
+
+\section{Pendahuluan}
+Hampir seluruh sistem aktuator dalam bidang Teknik Instrumentasi melibatkan elemen berputar yang digerakkan motor listrik, seperti kipas pendingin, pompa sentrifugal, roda gila (\textit{flywheel}), dan penggerak konveyor \cite[\S 1.1, hlm. 1--2; \S 1.11, hlm. 49--51]{ref1}. Dalam perancangan sistem putar tersebut, perilaku mekanis rotor terikat oleh hukum gerak rotasi $\tau_{\mathrm{net}} = I\alpha$, energi kinetik rotasi $K_{\mathrm{rot}} = \frac{1}{2}I\omega^2$, serta daya poros $P = \tau\omega$ \cite[\S 1.5--1.6, hlm. 21--23]{ref1}, \cite{ref2}.
+
+Bilah kipas yang digerakkan motor DC merupakan contoh yang sesuai untuk memisahkan pengaruh mekanik dan pengaruh elektrik dalam dinamika rotasi. Perubahan panjang bilah $L_b$ mengubah momen inersia rotor ($I = \int r^2\,dm$) dan torsi hambat udara ($\tau_{\mathrm{drag}} \propto R_{\mathrm{tip}}^4 - r_{\mathrm{hub}}^4$) secara bersamaan \cite[\S 1.3, hlm. 9--10; \S 1.5, hlm. 16--18]{ref1}, \cite{ref2}. Sementara itu, perubahan tegangan suplai motor $V$ pada geometri kipas yang sama mengubah torsi \textit{stall}, arus jangkar, dan kecepatan tanpa beban tanpa mengubah momen inersia rotor. Dengan membuat simulator pada kondisi ideal murni (tanpa derau listrik, tanpa getaran mekanik, dan tanpa gesekan bantalan), hubungan antara besaran listrik ($V, I_a$) dan besaran mekanik ($\tau, \omega, K_{\mathrm{rot}}$) dapat diamati langsung serta diverifikasi hingga ketelitian numerik mesin \cite[\S 1.9, hlm. 32--40; Lampiran D.4, hlm. 80]{ref1}, \cite{ref6}.
+
+Berdasarkan uraian tersebut, penelitian ini memfokuskan pembahasan pada empat pertanyaan berikut:
+\begin{enumerate}
+\item Bagaimana pengaruh variasi panjang bilah $L_b \in \{6{,}0;\, 8{,}0;\, 10{,}0;\, 12{,}0\}\text{ cm}$ pada $V = 12{,}0\text{ V}$ terhadap $I_{\mathrm{total}}$, kecepatan sudut tunak $\omega_{\mathrm{ss}}$, arus tunak $I_{a,\mathrm{ss}}$, torsi tunak $\tau_{\mathrm{ss}}$, waktu tunak $t_{95\%}$, $K_{\mathrm{rot,ss}}$, dan efisiensi elektromekanik $\eta$ (RQ1)?
+\item Bagaimana pengaruh variasi tegangan suplai motor $V \in \{6{,}0;\allowbreak\, 9{,}0;\allowbreak\, 12{,}0;\allowbreak\, 15{,}0\}\text{ V}$ pada $L_b = 10{,}0\text{ cm}$ ($I_{\mathrm{total}}$ tetap) terhadap $\omega_{\mathrm{ss}}$, $I_{a,\mathrm{ss}}$, $\tau_{\mathrm{ss}}$, $t_{95\%}$, dan daya motor dibandingkan variasi $L_b$ (RQ2)?
+\item Seberapa sesuai hasil integrator RK4 lima keadaan terhadap solusi analitik eksak Riccati, perhitungan manual, integrasi Simpson 1/3, neraca energi elektromekanik, dan orde konvergensi $\mathcal{O}(\Delta t^4)$ (RQ3)?
+\item Sensor dan rantai pengukuran fisik apa yang tepat untuk mengukur kecepatan sudut $\omega$, arus motor $I_a$, dan tegangan suplai $V$ jika model ideal ini nanti diuji di laboratorium (RQ4)?
+\end{enumerate}
+
+\section{Model Fisika}
+Sistem yang dimodelkan terdiri atas motor DC ideal terkopel yang memutar rotor kipas berporos tetap. Rotor tersusun atas dudukan tengah (\textit{hub}) silinder pejal berjari-jari $r_{\mathrm{hub}}$ dan bermassa $m_{\mathrm{hub}}$, serta $N$ buah bilah pelat persegi homogen dengan panjang efektif $L_b$, lebar $w$, sudut \textit{pitch} $\theta_p$, dan massa tiap bilah $m_b$. Jari-jari ujung bilah adalah $R_{\mathrm{tip}} = r_{\mathrm{hub}} + L_b$. Seluruh besaran sudut dinyatakan dalam satuan radian \cite[hlm. xvii; \S 1.1.3, hlm. 3]{ref1}, \cite{ref2}.
+
+\subsection{Diagram Sistem, Konvensi Sumbu, Asumsi Ideal, dan Domain Keberlakuan}
+Skema geometri rotor kipas pada bidang putar beserta rangkaian ekuivalen motor DC ideal terkopel ditunjukkan pada Gbr.~\ref{fig:skematik}. Titik asal $O$ ditempatkan pada pusat poros dengan sumbu putar $+z$ mengarah keluar bidang gambar ($\odot$), sehingga putaran berlawanan arah jarum jam (CCW) ditetapkan positif untuk $\theta$, $\omega$, $\alpha$, dan $\tau$.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{0.96\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, font=\small]
+  % --- PANEL (a): GEOMETRI ROTOR KIPAS ---
+  \node[font=\bfseries] at (0.8,3.55) {(a) Geometri Rotor Kipas Ideal ($+z$ keluar bidang $\odot$)};
+  \draw[->, gray!70, thin] (-2.9,0) -- (5.75,0) node[right, black] {$+x$};
+  \draw[->, gray!70, thin] (0,-2.5) -- (0,2.75) node[right, black] {$+y$};
+  % Hub silinder pejal
+  \draw[fill=blue!12, draw=blue!70!black, thick] (0,0) circle (0.85cm);
+  \node[blue!70!black, font=\footnotesize, fill=blue!12, inner sep=1pt] at (0,0.48) {Hub};
+  \fill[black] (0,0) circle (1.5pt) node[below left, font=\footnotesize] {$O(\odot z)$};
+  % Bilah kanan
+  \draw[fill=cyan!18, draw=teal!70!black, thick] (0.85,-0.35) rectangle (4.85,0.35);
+  % Elemen integrasi dr
+  \draw[fill=orange!50, draw=red!70!black] (3.10,-0.35) rectangle (3.32,0.35);
+  \node[above, red!70!black, font=\footnotesize] at (3.21,0.38) {$dr$};
+  \draw[->, red!75!black, thick] (3.21,0.35) -- (3.21,1.10) node[above, font=\footnotesize] {$v_r = \omega r$};
+  \draw[->, orange!80!black, thick] (3.21,-0.35) -- (3.21,-1.05) node[below, font=\footnotesize] {$dF_d$};
+  % Jarak pusat massa Steiner d_b
+  \fill[black] (2.85,0) circle (2pt);
+  \draw[->, thick] (0,-1.35) -- (2.85,-1.35) node[midway, fill=white, font=\footnotesize] {$d_b = r_{\mathrm{hub}} + L_b/2$};
+  \draw[dashed, thin] (2.85,0) -- (2.85,-1.45);
+  % Dimensi r_hub, L_b, R_tip, dan lebar w
+  \draw[<->, thick] (0,1.55) -- (0.85,1.55) node[midway, above, fill=white, inner sep=1pt, font=\footnotesize] {$r_{\mathrm{hub}}$};
+  \draw[<->, thick] (0.85,1.55) -- (4.85,1.55) node[midway, above, font=\footnotesize] {$L_b$};
+  \draw[<->, thick] (0,2.20) -- (4.85,2.20) node[midway, above, font=\footnotesize] {$R_{\mathrm{tip}} = r_{\mathrm{hub}} + L_b$};
+  \draw[dashed, thin] (0.85,0.35) -- (0.85,1.65);
+  \draw[dashed, thin] (4.85,0.35) -- (4.85,2.30);
+  \draw[<->, thick] (5.15,-0.35) -- (5.15,0.35) node[midway, right, font=\footnotesize] {$w$};
+  % Bilah ke-2 dan ke-3 (120 deg & 240 deg)
+  \begin{scope}[rotate=120]
+    \draw[fill=cyan!12, draw=teal!60!black] (0.85,-0.28) rectangle (3.45,0.28);
+  \end{scope}
+  \begin{scope}[rotate=240]
+    \draw[fill=cyan!12, draw=teal!60!black] (0.85,-0.28) rectangle (3.45,0.28);
+  \end{scope}
+  % Panah rotasi CCW & torsi hambat CW
+  \draw[->, blue!80!black, very thick] (1.12,0.52) arc (25:88:1.23cm) node[pos=0.30, right, fill=white, inner sep=1pt, font=\footnotesize] {$\omega, \alpha, \tau_{\mathrm{motor}}$};
+  \draw[->, purple!80!black, thick] (-1.00,-0.63) arc (212:158:1.18cm) node[pos=0.22, left, font=\footnotesize] {$\tau_{\mathrm{drag}}$};
+
+  % --- PANEL (b): RANGKAIAN EKUIVALEN MOTOR DC IDEAL ---
+  \node[font=\bfseries] at (10.3,3.55) {(b) Model Motor DC Ideal ($K_t = K_e$)};
+  % Sumber tegangan V
+  \draw[thick] (7.6,-1.2) -- (7.6,-0.35);
+  \draw[thick] (7.6,0.55) -- (7.6,1.6) -- (8.8,1.6);
+  \draw[fill=yellow!15, draw=black, thick] (7.6,0.10) circle (0.45cm);
+  \node[font=\footnotesize] at (7.6,0.26) {$+$};
+  \node[font=\footnotesize] at (7.6,-0.10) {$-$};
+  \node[left, font=\footnotesize] at (7.10,0.10) {$V$};
+  % Panah arus Ia
+  \draw[->, red!75!black, thick] (7.85,1.85) -- (8.65,1.85) node[midway, above, font=\footnotesize] {$I_a(t)$};
+  % Resistor Ra
+  \draw[fill=orange!15, draw=black, thick] (8.8,1.35) rectangle (10.2,1.85);
+  \node[font=\footnotesize] at (9.5,1.60) {$R_a$};
+  % Garis ke jangkar motor
+  \draw[thick] (10.2,1.6) -- (11.5,1.6) -- (11.5,0.88);
+  \draw[thick] (7.6,-1.2) -- (11.5,-1.2) -- (11.5,-0.68);
+  % Simbol motor / GGL balik Eb
+  \draw[fill=blue!12, draw=blue!70!black, thick] (11.5,0.10) circle (0.78cm);
+  \node[font=\footnotesize, align=center] at (11.5,0.10) {$E_b = K_e\omega$};
+  % Poros mekanik keluar
+  \draw[thick] (12.28,0.18) -- (13.35,0.18);
+  \draw[thick] (12.28,0.02) -- (13.35,0.02);
+  \draw[->, blue!80!black, thick] (12.82,-0.45) arc (-60:60:0.55cm);
+  \node[right, font=\footnotesize, align=left] at (13.05,0.65) {$\tau_{\mathrm{motor}} = K_t I_a$\\$\omega(t)$};
+  % Kotak persamaan kopel
+  \draw[rounded corners=2pt, fill=gray!8, draw=gray!60] (7.5,-2.35) rectangle (13.6,-1.55);
+  \node[font=\footnotesize, align=center] at (10.55,-1.95) {$V = I_a R_a + K_e\omega$, \quad $\tau_{\mathrm{motor}} = K_t I_a$\\$K_t = K_e = V_{\mathrm{nom}}/\omega_{\mathrm{nl}}$, \quad $\tau_{\mathrm{gesek}} = 0$};
+\end{tikzpicture}%
+}
+\caption{Skema sistem fisik ideal yang dimodelkan: (a) geometri rotor kipas komposit beserta elemen integrasi aerodinamika $dr$ dan konvensi sumbu putar; (b) rangkaian ekuivalen motor DC ideal terkopel ($K_t = K_e$, tanpa induktansi, tanpa derau, dan tanpa gesekan bantalan).}
+\label{fig:skematik}
+\end{figure}
+
+Model matematis disusun dengan empat asumsi ideal berikut:
+\begin{itemize}
+\item Hub dan bilah dianggap benda tegar sempurna yang seimbang ($m_{\mathrm{unb}} = 0$), sehingga tidak mengalami deformasi elastis maupun getaran rotor \cite[\S 1.1.1, hlm. 2]{ref1}.
+\item Hub berbentuk silinder pejal seragam, sedangkan setiap bilah berupa pelat persegi panjang tipis seragam ($t_b \ll L_b, w$) yang dipasang simetris pada tepi hub.
+\item Motor DC dimodelkan ideal tanpa derau listrik, induktansi jangkar ($L_a \approx 0$), pemanasan resistansi, maupun gesekan bantalan ($\tau_{\mathrm{gesek}} = 0$), dengan konstanta torsi sama dengan konstanta GGL balik ($K_t = K_e$) \cite{ref4,ref7}.
+\item Aliran udara dianggap kuasi-stasioner dengan koefisien seret efektif $C_d$ dan massa jenis udara $\rho_{\mathrm{udara}}$ konstan sepanjang bilah tanpa interferensi antar-bilah.
+\end{itemize}
+
+\noindent\textbf{Domain Keberlakuan Model:} Persamaan berlaku untuk aliran inkompresibel kecepatan rendah ($\mathrm{Ma} = v_{\mathrm{tip}}/\allowbreak c_{\mathrm{udara}} < 0{,}06$ pada $v_{\mathrm{tip}} \le 18{,}0\text{ m/s}$ dan bilangan Reynolds $Re \sim 10^4\text{--}10^5$), tegangan suplai positif $V > 0$, sudut \textit{pitch} $0^\circ < \theta_p \le 90^\circ$, dan rotasi searah $0 \le \omega < \omega_{\mathrm{nl}}$.
+
+\subsection{Geometri Rotor Komposit dan Teorema Sumbu Sejajar}
+Momen inersia hub silinder pejal terhadap sumbu simetrinya diberikan oleh \cite{ref2,ref3}:
+\begin{equation}
+I_{\mathrm{hub}} = \frac{1}{2} m_{\mathrm{hub}} r_{\mathrm{hub}}^2
+\label{eq:ihub}
+\end{equation}
+Setiap bilah kipas dimodelkan sebagai pelat persegi panjang homogen berukuran $L_b \times w$ dengan pusat massa berjarak $d_b = r_{\mathrm{hub}} + \frac{1}{2}L_b$ dari sumbu rotasi. Berdasarkan Teorema Sumbu Sejajar (Steiner) \cite[\S 1.5.4--1.5.5, hlm. 19--20]{ref1}, \cite{ref2}, momen inersia satu bilah terhadap sumbu putar adalah:
+\begin{equation}
+I_{\mathrm{bilah}} = I_{\mathrm{cm,bilah}} + m_b d_b^2 = \frac{1}{12}m_b(L_b^2 + w^2) + m_b\left(r_{\mathrm{hub}} + \frac{L_b}{2}\right)^2
+\label{eq:ibilah}
+\end{equation}
+Persamaan (\ref{eq:ibilah}) diverifikasi secara independen melalui integrasi kontinu elemen massa sepanjang bilah pada $x \in [r_{\mathrm{hub}}, R_{\mathrm{tip}}]$:
+\begin{equation}
+I_{\mathrm{bilah,int}} = \frac{m_b}{L_b}\int_{r_{\mathrm{hub}}}^{R_{\mathrm{tip}}} \left(x^2 + \frac{w^2}{12}\right)\,dx
+\label{eq:ibilah_int}
+\end{equation}
+Dengan menjumlahkan hub dan $N$ bilah, diperoleh momen inersia total $I_{\mathrm{total}}$, massa total $M_{\mathrm{tot}} = m_{\mathrm{hub}} + N m_b$, jari-jari girasi $k$, serta faktor bentuk tak berdimensi $\beta$ \cite[\S 1.5.3, Tabel 1.2, hlm. 18; \S 1.5.5, hlm. 20]{ref1}:
+\begin{equation}
+I_{\mathrm{total}} = I_{\mathrm{hub}} + N I_{\mathrm{bilah}}, \quad k = \sqrt{\frac{I_{\mathrm{total}}}{M_{\mathrm{tot}}}}, \quad \beta = \frac{I_{\mathrm{total}}}{M_{\mathrm{tot}} R_{\mathrm{tip}}^2}
+\label{eq:itotal}
+\end{equation}
+
+\subsection{Torsi Aerodinamika dan Model Motor DC Ideal Terkopel}
+Elemen bilah sepanjang $dr$ pada jarak $r \in [r_{\mathrm{hub}}, R_{\mathrm{tip}}]$ menyapu udara dengan luas proyeksi $dA = w\sin\theta_p\,dr$ dan laju tangensial $v_r = \omega r$. Gaya hambat kuadratik $dF_d = \frac{1}{2}\rho_{\mathrm{udara}} C_d (\omega r)^2 w \sin\theta_p\,dr$ menghasilkan torsi hambat total dari $N$ bilah:
+\begin{equation}
+\tau_{\mathrm{drag}}(\omega) = N \int_{r_{\mathrm{hub}}}^{R_{\mathrm{tip}}} r\, dF_d = k_{\mathrm{aero}}\left(R_{\mathrm{tip}}^4 - r_{\mathrm{hub}}^4\right)\omega^2 = c_d \omega^2
+\label{eq:tdrag}
+\end{equation}
+dengan faktor geometri $G_4 = R_{\mathrm{tip}}^4 - r_{\mathrm{hub}}^4$, koefisien hambat total $c_d = k_{\mathrm{aero}} G_4$, dan konstanta aerodinamika:
+\begin{equation}
+k_{\mathrm{aero}} = \frac{1}{8} N \rho_{\mathrm{udara}} C_d w \sin\theta_p
+\label{eq:kaero}
+\end{equation}
+
+Pada motor DC ideal terkopel yang ditentukan oleh tegangan nominal $V_{\mathrm{nom}}$, kecepatan sudut tanpa beban nominal $\omega_{\mathrm{nl,nom}} = 2\pi n_{\mathrm{nl,nom}}/60$, dan arus \textit{stall} nominal $I_{\mathrm{stall,nom}}$, parameter elektromekanika tetapnya adalah \cite{ref4,ref7}:
+\begin{equation}
+K_e = K_t = \frac{V_{\mathrm{nom}}}{\omega_{\mathrm{nl,nom}}}, \quad R_a = \frac{V_{\mathrm{nom}}}{I_{\mathrm{stall,nom}}}, \quad b = \frac{K_t K_e}{R_a}
+\label{eq:motor_const}
+\end{equation}
+Ketika motor disuplai tegangan $V$, arus jangkar sesaat $I_a(\omega)$ dan torsi motor $\tau_{\mathrm{motor}}(\omega)$ memenuhi:
+\begin{equation}
+I_a(\omega) = \frac{V - K_e \omega}{R_a}, \quad \tau_{\mathrm{motor}}(\omega) = K_t I_a(\omega) = \tau_{\mathrm{stall}} - b\omega
+\label{eq:motor_iv}
+\end{equation}
+dengan arus \textit{stall} $I_{\mathrm{stall}} = V/R_a$, torsi \textit{stall} $\tau_{\mathrm{stall}} = K_t I_{\mathrm{stall}}$, dan kecepatan tanpa beban $\omega_{\mathrm{nl}} = V/K_e$.
+
+Berdasarkan Hukum II Newton untuk gerak rotasi \cite[\S 1.5.6, hlm. 21]{ref1}, \cite{ref2} pada kondisi ideal ($\tau_{\mathrm{gesek}} = 0$), persamaan gerak rotor berbentuk persamaan diferensial Riccati:
+\begin{equation}
+I_{\mathrm{total}}\frac{d\omega}{dt} = \tau_{\mathrm{motor}}(\omega) - \tau_{\mathrm{drag}}(\omega) = \tau_{\mathrm{stall}} - b\omega - c_d\omega^2
+\label{eq:eom}
+\end{equation}
+Pemeriksaan homogenitas dimensi memastikan ruas kiri $[I_{\mathrm{total}}\alpha] = ML^2 T^{-2}$, $[b\omega] = ML^2 T^{-2}$, dan $[c_d \omega^2] = ML^2 T^{-2}$. Sesuai konvensi modul \cite[hlm. xvii; \S 1.3.2, hlm. 9]{ref1}, seluruh suku torsi dinyatakan dalam $\text{N}\cdot\text{m}$ (bukan joule). Dengan diskriminan $D = \sqrt{b^2 + 4 c_d \tau_{\mathrm{stall}}}$ dan akar-akar $\omega_{\pm} = (-b \pm D)/(2 c_d)$, kecepatan sudut tunak adalah $\omega_{\mathrm{ss}} = \omega_+$ dan solusi analitik eksak respons transien dari keadaan diam $\omega(0) = 0$ adalah:
+\begin{equation}
+\omega(t) = \frac{\omega_+\left(1 - e^{-Dt/I_{\mathrm{total}}}\right)}{1 - (\omega_+/\omega_-)e^{-Dt/I_{\mathrm{total}}}}, \quad t_{95\%} = \frac{I_{\mathrm{total}}}{D} \ln\!\left[20\left(1 - 0{,}95\frac{\omega_+}{\omega_-}\right)\right]
+\label{eq:riccati}
+\end{equation}
+
+\subsection{Neraca Energi dan Daya Elektromekanik}
+Energi kinetik rotasi, daya listrik masukan, daya mekanik poros, rugi daya tembaga pada jangkar $R_a$, dan efisiensi elektromekanik $\eta$ dirumuskan sebagai \cite[\S 1.6.1--1.6.2, hlm. 22--23]{ref1}, \cite{ref4,ref8}:
+\begin{equation}
+K_{\mathrm{rot}} = \frac{1}{2} I_{\mathrm{total}} \omega^2, \quad P_{\mathrm{elec}} = V I_a, \quad P_{\mathrm{mech}} = \tau_{\mathrm{motor}} \omega, \quad P_{\mathrm{Cu}} = I_a^2 R_a
+\label{eq:daya}
+\end{equation}
+Karena $K_t = K_e$, maka berlaku identitas daya eksak $P_{\mathrm{elec}} = P_{\mathrm{mech}} + P_{\mathrm{Cu}}$ dan efisiensi tunak $\eta = P_{\mathrm{mech}}/P_{\mathrm{elec}} = K_e\omega_{\mathrm{ss}}/V = \omega_{\mathrm{ss}}/\omega_{\mathrm{nl}}$. Secara integral, energi listrik total $E_{\mathrm{elec}}(t)$ harus selalu sama dengan jumlah energi kinetik rotasi, energi rugi tembaga, dan usaha hambat udara:
+\begin{equation}
+E_{\mathrm{elec}}(t) = K_{\mathrm{rot}}(t) + E_{\mathrm{Cu}}(t) + E_{\mathrm{drag}}(t)
+\label{eq:neraca}
+\end{equation}
+
+Seluruh parameter acuan yang dipakai dalam simulasi beserta sumber rujukannya dirangkum pada Tabel~\ref{tab:params}.
+
+\begin{table}[!htbp]
+\centering
+\caption{Daftar Parameter Acuan Simulasi Ideal dan Sumber Rujukannya}
+\label{tab:params}
+{\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Simbol} & \textbf{Nilai Acuan (SI)} & \textbf{Sumber / Acuan} \\
+\midrule
+Jumlah \& lebar bilah & $N,\; w$ & $3\text{ buah},\; 0{,}025\text{ m}$ & Konfigurasi standar kipas 3 bilah skala lab \\
+Massa \& jari-jari hub & $m_{\mathrm{hub}}, r_{\mathrm{hub}}$ & $0{,}020\text{ kg},\; 0{,}015\text{ m}$ & Spindel/dudukan uji standar modul $r = 15\text{ mm}$ \cite[\S 1.9.5, hlm. 36; \S 1.10.2, hlm. 42]{ref1} \\
+Panjang \& massa bilah & $L_b,\; m_b$ & $\{6; 8; 10; 12\}\text{ cm}$, $\{7{,}2\text{--}14{,}4\}\text{ g}$ & Variasi terkontrol 1 (kerapatan linear $1{,}2\text{ g/cm}$) \\
+Sudut \textit{pitch} bilah & $\theta_p$ & $30{,}0^\circ$ & Geometri acuan bilah kipas datar \\
+Massa jenis \& seret udara & $\rho_{\mathrm{udara}}, C_d$ & $1{,}20\text{ kg/m}^3,\; 1{,}10$ & Udara standar $20^\circ\text{C}$ \& pelat datar \cite{ref2,ref3} \\
+Tegangan suplai motor & $V$ & $12{,}0\text{ V}$ (uji $\{6; 9; 12; 15\}\text{ V}$) & Variasi terkontrol 2 (catu motor DC 12 V) \cite{ref4,ref7} \\
+Kecepatan tanpa beban & $n_{\mathrm{nl,nom}}$ & $3000\text{ RPM}$ ($314{,}16\text{ rad/s}$) & Spesifikasi motor DC kipas 12 V \cite[\S 1.1.3, hlm. 3]{ref1} \\
+Arus \& torsi \textit{stall} ($12\text{ V}$) & $I_{\mathrm{stall}}, \tau_{\mathrm{stall}}$ & $1{,}20\text{ A},\; 45{,}837\text{ mN}\cdot\text{m}$ & Kopel ideal $K_t = K_e = 0{,}0382\text{ N}\cdot\text{m/A}$, $R_a = 10{,}0\;\Omega$ \cite{ref4} \\
+Gesekan, derau, \& getaran & $\tau_{\mathrm{gesek}}, \sigma, m_{\mathrm{unb}}$ & $0,\; 0,\; 0$ & Kondisi ideal murni sesuai batas pemodelan \\
+Langkah waktu RK4 & $N_{\mathrm{step}}$ & $1200$ (uji $25\text{--}1200$) & Studi konvergensi numerik orde $\mathcal{O}(\Delta t^4)$ \cite{ref6} \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+\section{Metode Numerik dan Arsitektur Simulasi Python}
+Seluruh pemodelan dan verifikasi dijalankan dalam skrip Python \texttt{dinamika\_\allowbreak rotasi.py} memakai \texttt{numpy}, \texttt{matplotlib}, dan \texttt{tkinter} \cite{ref6}.
+
+\subsection{Integrasi Simpson dan Solver RK4 Terkopel Lima Keadaan}
+Untuk menguji silang (\ref{eq:ibilah_int}) dan (\ref{eq:tdrag}), diterapkan integrasi numerik kaidah Simpson 1/3 (\texttt{simpson\_\allowbreak integral}) dengan $n = 2000$ partisi \cite[\S 1.9.3, Kode K-2, hlm. 34]{ref1}. Integrasi dinamika waktu dijalankan melalui fungsi \texttt{solve\_\allowbreak rk4\_\allowbreak ideal\_\allowbreak motor} pada vektor keadaan lima komponen $\mathbf{y}(t) = [\theta(t),\, \omega(t),\, E_{\mathrm{elec}}(t),\, E_{\mathrm{Cu}}(t),\, E_{\mathrm{drag}}(t)]^T$ menggunakan metode Runge--Kutta Orde 4 pada $1200$ langkah waktu seragam hingga $t_{\mathrm{maks}} = 1{,}8 \times \max(t_{95\%})$:
+\begin{equation}
+\frac{d\mathbf{y}}{dt} = \begin{bmatrix} \omega \\ (\tau_{\mathrm{motor}}(\omega) - c_d\omega^2)/I_{\mathrm{total}} \\ V I_a(\omega) \\ I_a^2(\omega) R_a \\ c_d\omega^3 \end{bmatrix}
+\label{eq:rk4_vec}
+\end{equation}
+Waktu tunak numerik $t_{95\%}$ diekstrak dari kurva RK4 memakai interpolasi linear saat $\omega(t)$ melintasi $0{,}95\,\omega_{\mathrm{ss}}$.
+
+\subsection{Antarmuka Pengaturan Motor, Reproduksibilitas, dan Ekspor Gnuplot}
+{\sloppy Kelas \texttt{IdealFanSimulatorApp} menyediakan panel pengaturan langsung untuk keempat parameter motor (\textbf{Tegangan Suplai $V$}, \textbf{Kecepatan Tanpa Beban $n_{\mathrm{nl}}$}, \textbf{Arus \textit{Stall} $I_{\mathrm{stall}}$}, dan \textbf{Torsi \textit{Stall} $\tau_{\mathrm{stall}}$}) yang saling tersinkron otomatis agar kopel ideal $K_t = K_e$ selalu terjaga, beserta input geometri bilah dan empat tab grafik interaktif. Melalui CLI satu perintah pada \texttt{README.md}, fungsi \texttt{export\_\allowbreak results\_\allowbreak to\_\allowbreak dir} menghasilkan empat berkas data (\texttt{simulasi\_\allowbreak transien.dat}, \texttt{perbandingan\_\allowbreak bilah.dat}, \texttt{variasi\_\allowbreak tegangan.dat}, \texttt{konvergensi\_\allowbreak rk4.dat}), ringkasan teks \texttt{ringkasan\_\allowbreak data\_\allowbreak simulasi.txt}, skrip \texttt{plot\_\allowbreak dinamika\_\allowbreak kipas.gp}, serta langsung merender lima grafik vektor PDF memakai Gnuplot 6.0 (\texttt{pdfcairo}).\par}
+
+\section{Verifikasi Manual, Konvergensi RK4, dan Kaitan Instrumentasi}
+
+\subsection{Verifikasi Hitung Manual dan Studi Konvergensi RK4}
+Sebagai pembanding independen terhadap perangkat lunak, dilakukan \textbf{verifikasi hitung manual} untuk Variasi \#3 ($L_b = 10{,}0\text{ cm}$, $m_b = 12{,}0\text{ g}$, $V = 12{,}0\text{ V}$):
+\begin{itemize}
+\item $I_{\mathrm{hub}} = \frac{1}{2}(0{,}020)(0{,}015)^2 = 2{,}2500\times 10^{-6}\text{ kg}\cdot\text{m}^2$ dan $d_b = 0{,}065\text{ m}$, sehingga $I_{\mathrm{bilah}} = \frac{1}{12}(0{,}012)(0{,}100^2 + 0{,}025^2) + 0{,}012(0{,}065)^2 = 6{,}1325\times 10^{-5}\text{ kg}\cdot\text{m}^2$ serta $I_{\mathrm{total}} = 1{,}86225\times 10^{-4}\text{ kg}\cdot\text{m}^2$.
+\item $k_{\mathrm{aero}} = \frac{1}{8}(3)(1{,}20)(1{,}10)(0{,}025)\sin 30^\circ = 6{,}1875\times 10^{-3}\text{ kg/m}^2$, $G_4 = 0{,}115^4 - 0{,}015^4 = 1{,}7485\times 10^{-4}\text{ m}^4$, dan $c_d = 1{,}08188\times 10^{-6}\text{ N}\cdot\text{m}\cdot\text{s}^2$.
+\item Dari (\ref{eq:motor_const}): $\omega_{\mathrm{nl}} = 2\pi(3000)/60 = 314{,}1593\text{ rad/s}$, $K_e = K_t = 12{,}0/314{,}1593 = 0{,}038197\text{ N}\cdot\text{m/A}$, $R_a = 10{,}00\;\Omega$, $\tau_{\mathrm{stall}} = 0{,}045837\text{ N}\cdot\text{m}$, dan $b = 1{,}4590\times 10^{-4}\text{ N}\cdot\text{m}\cdot\text{s/rad}$.
+\item Dari (\ref{eq:riccati}): $D = \sqrt{b^2 + 4 c_d \tau_{\mathrm{stall}}} = 4{,}6866\times 10^{-4}\text{ N}\cdot\text{m}\cdot\text{s/rad}$, sehingga $\omega_{\mathrm{ss}} = (-b + D)/(2 c_d) = 149{,}167\text{ rad/s}$ ($1424{,}4\text{ RPM}$), $I_{a,\mathrm{ss}} = (12{,}0 - 0{,}038197\times 149{,}167)/10{,}0 = 0{,}6302\text{ A}$, $\tau_{\mathrm{ss}} = 24{,}073\text{ mN}\cdot\text{m}$, dan $t_{95\%} = 1{,}351\text{ s}$.
+\end{itemize}
+
+Selain pembanding manual, verifikasi kode mencakup studi konvergensi langkah waktu RK4 pada tujuh grid $N_{\mathrm{step}} \in \{25,\allowbreak 50,\allowbreak 100,\allowbreak 200,\allowbreak 400,\allowbreak 800,\allowbreak 1200\}$ untuk menguji orde konvergensi empiris $p \approx 4{,}00$ ($p = \ln(E_{k-1}/E_k)/\allowbreak \ln(\Delta t_{k-1}/\Delta t_k)$) serta lima uji konsistensi internal.
+
+\subsection{Kaitan Instrumentasi: Rantai Pengukuran Konseptual Menuju Uji Fisik}
+Meskipun simulasi ini dijalankan secara ideal tanpa derau maupun getaran, penerapan pada laboratorium Teknik Instrumentasi memerlukan rantai pengukuran yang menghubungkan besaran fisis ($V, I_a, \omega$) ke transduser, pengondisi sinyal, akuisisi mikrokontroler, dan analisis Python \cite[\S 1.10, Gambar 1.8, hlm. 41--49]{ref1}, \cite{ref5}. Tabel~\ref{tab:sensor} merangkum rancangan rantai sensor beserta resolusi, sumber bias, dan batas penerapannya untuk validasi fisik di masa mendatang.
+
+\begin{table}[!htbp]
+\centering
+\caption{Rantai Pengukuran Instrumentasi Konseptual untuk Validasi Fisik Model Motor DC Kipas}
+\label{tab:sensor}
+{\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Sensor \& Besaran Ukur} & \textbf{Alur Sinyal \& Akuisisi} & \textbf{Resolusi \& Ketelitian} & \textbf{Sumber Bias Utama} & \textbf{Batas Penerapan Realistis} \\
+\midrule
+\textbf{Gerbang Optik IR} & Interupsi cahaya oleh bilah & $\Delta t_{\mathrm{res}} = 1\text{ ms}$ atau $4\,\mu\text{s}$ (\texttt{micros()}); & Penundaan komparator; & Tanpa kontak mekanik sehingga tidak menambah \\
+(Kecepatan sudut $\omega$) & $\rightarrow$ pulsa TTL $\rightarrow$ interupsi D2 & rata-rata $N_{\mathrm{put}}=10$ tekan galat $10\times$ & cahaya ambient / pantulan & torsi gesek; aman pada $2274\text{ RPM}$ ($114\text{ Hz}$) \cite[\S 1.10.3, hlm. 45]{ref1} \\
+\addlinespace[3pt]
+\textbf{Sensor Arus INA219} & Tegangan jatuh resistor \textit{shunt} $0{,}1\,\Omega$ & ADC 12-bit ($\sim 0{,}8\text{ mA}$/LSB); & \textit{Offset} nol \& pemanasan & Rentang $0\text{--}3{,}2\text{ A}$ cocok untuk $I_{\mathrm{stall}} = 1{,}20\text{ A}$; \\
+(Arus jangkar $I_a$) & $\rightarrow$ penguat diferensial $\rightarrow$ I2C & rentang ukur akurat di $0{,}2\text{--}1{,}5\text{ A}$ & resistor \textit{shunt} pada arus tinggi & laju cuplik I2C ($\le 1\text{ kHz}$) cukup untuk transien $t_{95\%} \sim 1\text{ s}$ \\
+\addlinespace[3pt]
+\textbf{Pembagi Tegangan + ADC} & Skala $0\text{--}15\text{ V} \rightarrow 0\text{--}5\text{ V}$ & ADC 10-bit Arduino ($\sim 15\text{ mV}$) atau & Toleransi resistor pembagi ($1\%$) & Wajib kalibrasi terhadap multimeter acuan; \\
+(Tegangan suplai $V$) & $\rightarrow$ kanal analog / kanal bus INA219 & kanal tegangan bus INA219 ($4\text{ mV}$) & dan \textit{voltage drop} kabel catu & ukur langsung di terminal motor saat beban tunak \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+\section{Hasil dan Pembahasan}
+
+\subsection{Eksperimen 1: Pengaruh Panjang Bilah $L_b$ pada $V = 12{,}0\text{ V}$ (RQ1)}
+Tabel~\ref{tab:utama} menyajikan hasil momen inersia Steiner, faktor bentuk $\beta$, jari-jari girasi $k$, kecepatan sudut tunak $\omega_{\mathrm{ss}}$, arus motor tunak $I_{a,\mathrm{ss}}$, torsi motor tunak $\tau_{\mathrm{ss}}$, dan waktu tunak $t_{95\%}$ pada tegangan tetap $V = 12{,}0\text{ V}$. Nilai Variasi \#3 ($L_b = 10{,}0\text{ cm}$) cocok hingga 5 angka signifikan dengan perhitungan manual di Subbab IV.A.
+
+\begin{table}[!htbp]
+\centering
+\caption{Hasil Eksperimen 1: Variasi Panjang Bilah $L_b$ pada Motor DC Ideal ($V = 12{,}0\text{ V}$, $\theta_p = 30^\circ$)}
+\label{tab:utama}
+{\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}cccccccccc@{}}
+\toprule
+$L_b$ & $R_{\mathrm{tip}}$ & $I_{\mathrm{total}}$ & $\beta$ & $k$ & $\omega_{\mathrm{ss}}$ & $\text{RPM}_{\mathrm{ss}}$ & $I_{a,\mathrm{ss}}$ & $\tau_{\mathrm{ss}}$ & $t_{95\%}$ \\
+(cm) & (cm) & ($\text{kg}\cdot\text{m}^2$) & (--) & (cm) & (rad/s) & (RPM) & (A) & ($\text{mN}\cdot\text{m}$) & (s) \\
+\midrule
+$6{,}0$ & $7{,}5$ & $5{,}3595\times 10^{-5}$ & $0{,}229$ & $3{,}59$ & $238{,}17$ & $2274{,}3$ & $0{,}2903$ & $11{,}087$ & $0{,}718$ \\
+$8{,}0$ & $9{,}5$ & $1{,}0623\times 10^{-4}$ & $0{,}241$ & $4{,}67$ & $189{,}80$ & $1812{,}5$ & $0{,}4750$ & $18{,}144$ & $1{,}045$ \\
+$10{,}0$ & $11{,}5$ & $1{,}8623\times 10^{-4}$ & $0{,}251$ & $5{,}77$ & $149{,}17$ & $1424{,}4$ & $0{,}6302$ & $24{,}073$ & $1{,}351$ \\
+$12{,}0$ & $13{,}5$ & $2{,}9934\times 10^{-4}$ & $0{,}260$ & $6{,}88$ & $118{,}01$ & $1126{,}9$ & $0{,}7492$ & $28{,}618$ & $1{,}642$ \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+Memperpanjang bilah dari $6{,}0\text{ cm}$ ke $12{,}0\text{ cm}$ menaikkan $I_{\mathrm{total}}$ sebesar $5{,}59\times$ dan memperbesar torsi hambat udara secara tajam, sehingga pada Gbr.~\ref{fig:transien} terlihat $\omega_{\mathrm{ss}}$ turun $50{,}4\%$ ($238{,}17$ ke $118{,}01\text{ rad/s}$) sementara $t_{95\%}$ memanjang dari $0{,}718\text{ s}$ menjadi $1{,}642\text{ s}$. Sebaliknya, pada Gbr.~\ref{fig:arustorsi} tampak perilaku elektromekanik khas motor DC: pada $t = 0$ seluruh variasi mulai dari arus \textit{stall} $1{,}200\text{ A}$ dan torsi \textit{stall} $45{,}84\text{ mN}\cdot\text{m}$, lalu turun seiring tumbuhnya GGL balik $K_e\omega$. Karena bilah $12{,}0\text{ cm}$ berputar lebih lambat, GGL baliknya lebih kecil sehingga arus tunak $I_{a,\mathrm{ss}}$ ($0{,}7492\text{ A}$) dan torsi tunak $\tau_{\mathrm{ss}}$ ($28{,}62\text{ mN}\cdot\text{m}$) justru $2{,}58\times$ lebih besar dibanding bilah $6{,}0\text{ cm}$.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{grafik_1_transien_omega.pdf}
+\caption{Kurva respons transien kecepatan sudut $\omega(t)$ hasil integrasi RK4 yang dirender Gnuplot untuk empat variasi panjang bilah $L_b$ pada $V = 12{,}0\text{ V}$.}
+\label{fig:transien}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{grafik_2_arus_torsi_motor.pdf}
+\caption{Respons transien arus jangkar $I_a(t)$ dan torsi motor $\tau_{\mathrm{motor}}(t)$ pada empat variasi panjang bilah $L_b$ ($V = 12{,}0\text{ V}$).}
+\label{fig:arustorsi}
+\end{figure}
+
+Neraca daya dan energi tunak tercantum pada Tabel~\ref{tab:energi} dan kurva $K_{\mathrm{rot}}(t)$ pada Gbr.~\ref{fig:energi}. Daya mekanik mencapai puncak di sekitar $L_b = 10{,}0\text{ cm}$ ($3{,}5909\text{ W}$, mendekati titik daya maksimum motor DC $\omega_{\mathrm{ss}} \approx 0{,}5\,\omega_{\mathrm{nl}}$), sedangkan efisiensi elektromekanik $\eta = \omega_{\mathrm{ss}}/\omega_{\mathrm{nl}}$ turun dari $75{,}81\%$ ke $37{,}56\%$ karena kenaikan rugi tembaga $P_{\mathrm{Cu}} = I_a^2 R_a$ dari $0{,}8426\text{ W}$ menjadi $5{,}6134\text{ W}$.
+
+\begin{table}[!htbp]
+\centering
+\caption{Energi Kinetik Rotasi, Pembagian Daya Tunak, dan Efisiensi Elektromekanik ($V = 12{,}0\text{ V}$)}
+\label{tab:energi}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+$L_b$ & $K_{\mathrm{rot,ss}}$ & $P_{\mathrm{elec}}$ & $P_{\mathrm{mech}}$ & $P_{\mathrm{Cu}}$ & Efisiensi $\eta$ & Residu Neraca Energi \\
+(cm) & (J) & (W) & (W) & (W) & (\%) & (relatif) \\
+\midrule
+$6{,}0$ & $1{,}5201$ & $3{,}4832$ & $2{,}6407$ & $0{,}8426$ & $75{,}81$ & $1{,}343\times 10^{-11}$ \\
+$8{,}0$ & $1{,}9134$ & $5{,}7002$ & $3{,}4438$ & $2{,}2564$ & $60{,}42$ & $1{,}750\times 10^{-12}$ \\
+$10{,}0$ & $2{,}0718$ & $7{,}5627$ & $3{,}5909$ & $3{,}9718$ & $47{,}48$ & $4{,}274\times 10^{-13}$ \\
+$12{,}0$ & $2{,}0845$ & $8{,}9907$ & $3{,}3773$ & $5{,}6134$ & $37{,}56$ & $1{,}480\times 10^{-13}$ \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{grafik_3_energi_rotasi.pdf}
+\caption{Evolusi energi kinetik rotasi $K_{\mathrm{rot}}(t) = \frac{1}{2}I_{\mathrm{total}}\omega^2(t)$ selama fase \textit{start-up} untuk empat variasi panjang bilah.}
+\label{fig:energi}
+\end{figure}
+
+\subsection{Eksperimen 2 Terkontrol: Variasi Tegangan Suplai Motor $V$ (RQ2)}
+Pada eksperimen kedua, tegangan motor divariasikan pada $V \in \{6{,}0;\allowbreak 9{,}0;\allowbreak 12{,}0;\allowbreak 15{,}0\}\text{ V}$ sementara geometri rotor ($L_b = 10{,}0\text{ cm}$, $I_{\mathrm{total}} = 1{,}8623\times 10^{-4}\text{ kg}\cdot\text{m}^2$) serta konstanta motor ($K_t = K_e, R_a$) dijaga tetap. Hasil perhitungan ditampilkan pada Tabel~\ref{tab:tegangan} dan kurva pengaruh $V$ terhadap $\omega_{\mathrm{ss}}$ serta $I_{a,\mathrm{ss}}$ ditunjukkan pada Gbr.~\ref{fig:tegangan}.
+
+\begin{table}[!htbp]
+\centering
+\caption{Hasil Eksperimen 2 Terkontrol: Variasi Tegangan Suplai Motor $V$ pada $L_b = 10{,}0\text{ cm}$ ($I_{\mathrm{total}}$ Tetap)}
+\label{tab:tegangan}
+{\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}cccccccccc@{}}
+\toprule
+$V$ & $I_{\mathrm{stall}}$ & $\tau_{\mathrm{stall}}$ & $\omega_{\mathrm{ss}}$ & $\text{RPM}_{\mathrm{ss}}$ & $I_{a,\mathrm{ss}}$ & $t_{95\%}$ & $K_{\mathrm{rot,ss}}$ & $P_{\mathrm{elec}}$ & Efisiensi $\eta$ \\
+(V) & (A) & ($\text{mN}\cdot\text{m}$) & (rad/s) & (RPM) & (A) & (s) & (J) & (W) & (\%) \\
+\midrule
+$6{,}0$ & $0{,}600$ & $22{,}918$ & $92{,}98$ & $887{,}9$ & $0{,}2449$ & $1{,}783$ & $0{,}8049$ & $1{,}4691$ & $59{,}19$ \\
+$9{,}0$ & $0{,}900$ & $34{,}377$ & $123{,}15$ & $1176{,}0$ & $0{,}4296$ & $1{,}522$ & $1{,}4122$ & $3{,}8663$ & $52{,}27$ \\
+$12{,}0$ & $1{,}200$ & $45{,}837$ & $149{,}17$ & $1424{,}4$ & $0{,}6302$ & $1{,}351$ & $2{,}0718$ & $7{,}5627$ & $47{,}48$ \\
+$15{,}0$ & $1{,}500$ & $57{,}296$ & $172{,}37$ & $1646{,}1$ & $0{,}8416$ & $1{,}228$ & $2{,}7666$ & $12{,}6237$ & $43{,}89$ \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{grafik_4_variasi_tegangan.pdf}
+\caption{Hasil eksperimen numerik terkontrol dua parameter: pengaruh tegangan motor $V$ dan panjang bilah $L_b$ terhadap kecepatan sudut tunak $\omega_{\mathrm{ss}}$ dan arus tunak $I_{a,\mathrm{ss}}$.}
+\label{fig:tegangan}
+\end{figure}
+
+Berbeda dari pemanjangan bilah $L_b$ yang memperlambat respons, menaikkan tegangan $V$ dari $6{,}0\text{ V}$ ke $15{,}0\text{ V}$ pada $I_{\mathrm{total}}$ tetap menaikkan $\omega_{\mathrm{ss}}$ sebesar $85{,}4\%$ ($92{,}98$ ke $172{,}37\text{ rad/s}$) sekaligus \textbf{mempercepat waktu tunak} $t_{95\%}$ sebesar $31{,}1\%$ ($1{,}783$ ke $1{,}228\text{ s}$) karena diskriminan $D = \sqrt{b^2 + 4 c_d \tau_{\mathrm{stall}}}$ membesar. Perhatikan bahwa kecepatan putar tumbuh sub-linear terhadap tegangan (tidak naik $2{,}5\times$ saat $V$ naik $2{,}5\times$) akibat sifat kuadratik torsi hambat udara $c_d \omega^2$, sehingga arus $I_{a,\mathrm{ss}}$ melonjak $3{,}44\times$ ($0{,}2449$ ke $0{,}8416\text{ A}$) dan efisiensi turun dari $59{,}19\%$ ke $43{,}89\%$.
+
+\subsection{Verifikasi Uji Konsistensi Internal dan Konvergensi RK4 (RQ3)}
+Tabel~\ref{tab:checks} menunjukkan bahwa seluruh lima uji konsistensi internal lulus (\texttt{PASS}). Selanjutnya, Tabel~\ref{tab:conv} dan Gbr.~\ref{fig:conv} membuktikan penghalusan langkah waktu $\Delta t$ menurunkan galat maksimum RK4 dari $1{,}7177\times 10^{-3}\text{ rad/s}$ ($N_{\mathrm{step}} = 25$) menjadi $2{,}7453\times 10^{-10}\text{ rad/s}$ ($N_{\mathrm{step}} = 1200$) dengan orde konvergensi empiris $p = 4{,}004$, tepat berimpit dengan kemiringan teoretis $\mathcal{O}(\Delta t^4)$.
+
+\begin{table}[!htbp]
+\centering
+\caption{Hasil Lima Uji Konsistensi Internal Simulasi Motor DC Ideal}
+\label{tab:checks}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Jenis Uji Konsistensi} & \textbf{Residu / Nilai Maksimum} & \textbf{Status} \\
+\midrule
+1. Steiner vs Integrasi Simpson 1/3 ($\text{kg}\cdot\text{m}^2$) & $2{,}711\times 10^{-20}$ & PASS \\
+2. Drag Analitik vs Integrasi Simpson ($\text{N}\cdot\text{m}\cdot\text{s}^2$) & $2{,}118\times 10^{-22}$ & PASS \\
+3. RK4 vs Solusi Analitik Riccati ($\text{rad/s}$) & $6{,}236\times 10^{-9}$ & PASS \\
+4. Neraca Energi Elektromekanik (relatif) & $1{,}343\times 10^{-11}$ & PASS \\
+5. Orde Konvergensi Empiris RK4 ($p \approx 4{,}00$) & $4{,}0045$ & PASS \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{Studi Konvergensi Langkah Waktu Integrator RK4 ($L_b = 10{,}0\text{ cm}$, $V = 12{,}0\text{ V}$, $t_{\mathrm{maks}} = 2{,}956\text{ s}$)}
+\label{tab:conv}
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$N_{\mathrm{step}}$ & $\Delta t$ (s) & $E_{\infty} = \max|\omega_{\mathrm{RK4}} - \omega_{\mathrm{anal}}|$ (rad/s) & Residu Energi Relatif & Orde Empiris $p$ \\
+\midrule
+$25$ & $0{,}11825$ & $1{,}7177\times 10^{-3}$ & $2{,}5120\times 10^{-6}$ & -- \\
+$50$ & $0{,}05912$ & $9{,}8563\times 10^{-5}$ & $1{,}4857\times 10^{-7}$ & $4{,}123$ \\
+$100$ & $0{,}02956$ & $5{,}9142\times 10^{-6}$ & $9{,}0409\times 10^{-9}$ & $4{,}059$ \\
+$200$ & $0{,}01478$ & $3{,}6199\times 10^{-7}$ & $5{,}5767\times 10^{-10}$ & $4{,}030$ \\
+$400$ & $0{,}00739$ & $2{,}2393\times 10^{-8}$ & $3{,}4626\times 10^{-11}$ & $4{,}015$ \\
+$800$ & $0{,}00370$ & $1{,}3923\times 10^{-9}$ & $2{,}1571\times 10^{-12}$ & $4{,}007$ \\
+$1200$ & $0{,}00246$ & $2{,}7453\times 10^{-10}$ & $4{,}2727\times 10^{-13}$ & $4{,}004$ \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{grafik_5_konvergensi_rk4.pdf}
+\caption{Kurva konvergensi galat maksimum RK4 terhadap langkah waktu $\Delta t$ dalam skala log-log, memverifikasi orde ke-4 ($p = 4{,}004$).}
+\label{fig:conv}
+\end{figure}
+
+\section{Batas Validasi dan Keterbatasan Simulasi}
+Penelitian ini membedakan secara jelas antara verifikasi matematis-numerik (dibuktikan hingga ketelitian $10^{-9}\text{--}10^{-22}$ lewat hitungan manual, solusi analitik Riccati, dan lima uji konsistensi) dengan validasi eksperimental fisik yang belum dilakukan karena studi berfokus pada simulasi ideal. Keterbatasan model meliputi empat hal berikut:
+\begin{enumerate}
+\item Derau listrik, ketidakseimbangan massa rotor ($m_{\mathrm{unb}} = 0$), dan gesekan bantalan ($\tau_{\mathrm{gesek}} = 0$) belum dimasukkan. Pada motor nyata, gesekan bantalan akan sedikit menurunkan $\omega_{\mathrm{ss}}$ dan menimbulkan arus tanpa beban $I_0 > 0$.
+\item Induktansi jangkar $L_a\,di/dt$, rugi inti magnetik, dan kenaikan resistansi $R_a$ akibat pemanasan belitan belum dimodelkan.
+\item Koefisien seret $C_d$ dianggap konstan tanpa koreksi bilangan Reynolds, kerugian ujung bilah (\textit{tip-loss}), maupun interaksi aliran antar-bilah ($\mathrm{Ma} < 0{,}06$).
+\item Bilah dianggap kaku sempurna sehingga defleksi elastis pada putaran tinggi diabaikan.
+\end{enumerate}
+
+\section{Kesimpulan dan Rekomendasi Teknis}
+Simulator dinamika rotasi bilah kipas berbasis Python dan Gnuplot pada kondisi motor DC ideal ($K_t = K_e$, tanpa derau, tanpa getaran, dan tanpa gesekan) telah dibuat dan diuji. Pada $V = 12{,}0\text{ V}$, peningkatan panjang bilah $L_b$ dari $6{,}0\text{ cm}$ ke $12{,}0\text{ cm}$ menaikkan $I_{\mathrm{total}}$ sebesar $5{,}59\times$, memperlambat $t_{95\%}$ ($0{,}718$ ke $1{,}642\text{ s}$), menurunkan $\omega_{\mathrm{ss}}$ ($238{,}17$ ke $118{,}01\text{ rad/s}$), menaikkan arus tunak $I_{a,\mathrm{ss}}$ ($0{,}2903$ ke $0{,}7492\text{ A}$), dan menurunkan efisiensi elektromekanik ($75{,}81\%$ ke $37{,}56\%$). Sebaliknya, kenaikan tegangan $V$ dari $6{,}0\text{ V}$ ke $15{,}0\text{ V}$ pada $L_b = 10{,}0\text{ cm}$ menaikkan $\omega_{\mathrm{ss}}$ ($92{,}98$ ke $172{,}37\text{ rad/s}$) dan mempercepat waktu tunak ($1{,}783$ ke $1{,}228\text{ s}$). Kelima uji konsistensi internal dinyatakan lulus dengan orde konvergensi RK4 $p = 4{,}0045$.
+
+Dari hasil simulasi di atas, ada tiga saran teknis yang dapat diterapkan:
+\begin{enumerate}
+\item Untuk menjaga efisiensi motor di atas $60\%$ dengan arus kerja aman ($I_{a,\mathrm{ss}} < 0{,}5\text{ A}$) dan waktu tanggap cepat ($t_{95\%} \le 1{,}05\text{ s}$) pada catu $12\text{ V}$, sebaiknya gunakan bilah $L_b \le 8{,}0\text{ cm}$; sedangkan daya mekanik maksimum ($3{,}59\text{ W}$) dicapai pada $L_b \approx 10{,}0\text{ cm}$.
+\item Menaikkan tegangan dari $12\text{ V}$ ke $15\text{ V}$ hanya menambah $\omega_{\mathrm{ss}}$ sebesar $15{,}6\%$ tetapi menaikkan daya listrik hingga $66{,}9\%$ ($7{,}56$ ke $12{,}62\text{ W}$), sehingga arus motor perlu dibatasi agar belitan tidak panas berlebih.
+\item Untuk pengujian laboratorium berikutnya, gerbang optik IR dapat dipakai mengukur $\omega(t)$ tanpa menambah gesekan poros, bersama sensor INA219 untuk mengukur $V$ dan $I_a(t)$ guna mengkalibrasi nilai $R_a$, $K_t$, dan $\tau_{\mathrm{gesek}}$ motor nyata.
+\end{enumerate}
+
+\section*{Kontribusi Penulis}
+\textbf{Adit Darma Rezky Yulianto (NRP 2042261023)} bertanggung jawab atas perumusan model fisika terkopel (Teorema Steiner, batas integral hambat udara $[r_{\mathrm{hub}}, R_{\mathrm{tip}}]$, persamaan elektromekanika motor DC ideal $K_t = K_e$), pengembangan mesin simulasi serta antarmuka Tkinter \texttt{dinamika\_\allowbreak rotasi.py}, diagram TikZ, penyusunan naskah LaTeX \texttt{main.tex}, dan dokumentasi \texttt{README.md}. \textbf{Ridho Achmad Rasyid Lutvianto (NRP 2042261014)} bertanggung jawab atas perancangan eksperimen numerik dua parameter ($L_b$ dan $V$), verifikasi hitung manual dan lima uji konsistensi internal termasuk konvergensi RK4 ($\mathcal{O}(\Delta t^4)$), skrip visualisasi Gnuplot \texttt{plot\_\allowbreak dinamika\_\allowbreak kipas.gp}, serta analisis rantai pengukuran sensor fisik.
+
+\begin{thebibliography}{8}
+\bibitem{ref1} A. Radhy, \textit{Modul Fisika Terapan --- Part 1: Dinamika Rotasi}, Edisi 1.0, Departemen Teknik Instrumentasi, Fakultas Vokasi, Institut Teknologi Sepuluh Nopember, Surabaya, 2026, hlm. i--xvii, 1--80.
+\bibitem{ref2} D. Halliday, R. Resnick, and J. Walker, \textit{Fundamentals of Physics}, 12th ed. Hoboken, NJ, USA: Wiley, 2021.
+\bibitem{ref3} R. C. Hibbeler, \textit{Engineering Mechanics: Dynamics}, 15th ed. Hoboken, NJ, USA: Pearson, 2022.
+\bibitem{ref4} S. J. Chapman, \textit{Electric Machinery Fundamentals}, 6th ed. New York, NY, USA: McGraw-Hill, 2024.
+\bibitem{ref5} V. Oliveira \textit{et al.}, ``Studying the rotational dynamics of a meter stick using the Arduino board and 3D printed parts,'' \textit{Phys. Educ.}, vol. 59, no. 4, p. 045035, 2024, doi: 10.1088/1361-6552/ad5130.
+\bibitem{ref6} E. Tufino, S. Oss, and M. Alemani, ``Integrating Python data analysis in an existing introductory laboratory course,'' \textit{Eur. J. Phys.}, vol. 45, no. 4, p. 045707, 2024, doi: 10.1088/1361-6404/ad4fcc.
+\bibitem{ref7} N. S. Nise, \textit{Control Systems Engineering}, 9th ed. Hoboken, NJ, USA: Wiley, 2023.
+\bibitem{ref8} X. Li and A. Palazzolo, ``A review of flywheel energy storage systems: State of the art and opportunities,'' \textit{J. Energy Storage}, vol. 46, p. 103576, 2022, doi: 10.1016/j.est.2021.103576.
+\end{thebibliography}
+
+\end{document}
